@@ -34,16 +34,36 @@ def detect_device() -> tuple[str, str]:
     Returns:
         (device, compute_type) - np. ("cuda", "float16") lub ("cpu", "int8")
     """
+    # 1. Check via nvidia-smi (most reliable on cluster)
+    try:
+        import subprocess
+        result = subprocess.run(["nvidia-smi"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode == 0:
+            logger.info("🎮 Wykryto GPU CUDA (via nvidia-smi)")
+            return "cuda", "float16"
+    except Exception:
+        pass
+
+    # 2. Check via ctranslate2 (faster-whisper dependency)
+    try:
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() > 0:
+            logger.info("🎮 Wykryto GPU CUDA (via ctranslate2)")
+            return "cuda", "float16"
+    except ImportError:
+        pass
+
+    # 3. Check via torch (fallback)
     try:
         import torch
         if torch.cuda.is_available():
-            logger.info("🎮 Wykryto GPU CUDA - używam float16")
+            logger.info("🎮 Wykryto GPU CUDA (via torch)")
             return "cuda", "float16"
     except ImportError:
         pass
     
     # CPU - używamy int8 dla szybkości i mniejszego zużycia RAM
-    logger.info("💻 Używam CPU z int8 (zoptymalizowane dla laptopa)")
+    logger.info("💻 Używam CPU z int8 (zoptymalizowane dla laptopa/brak GPU)")
     return "cpu", "int8"
 
 
@@ -248,7 +268,7 @@ def transcribe_with_faster_whisper(
     
     # Plik tekstowy z timestampami (format do dokumentacji)
     txt_path = output_dir / f"{base_name}_transcript.txt"
-    with open(txt_path, "w", encoding="utf-8") as f:
+    with open(txt_path, "w", encoding="utf-8-sig") as f:
         for seg in transcript_segments:
             f.write(f"[[{seg['start_formatted']}]]\n")
             f.write(f"{seg['text']}\n\n")
@@ -256,7 +276,7 @@ def transcribe_with_faster_whisper(
     
     # Czysty tekst (do wklejenia do ChatGPT)
     plain_path = output_dir / f"{base_name}_plain.txt"
-    with open(plain_path, "w", encoding="utf-8") as f:
+    with open(plain_path, "w", encoding="utf-8-sig") as f:
         f.write(result["full_text"])
     print(f"💾 Czysty tekst: {plain_path}")
     
